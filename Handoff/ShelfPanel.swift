@@ -11,6 +11,15 @@ final class ShelfPanel: NSPanel {
     private var size = CGSize.zero
     private var revision = 0
 
+    /// Shows the Screen Recording explanation in place of shots, independent of the model.
+    var showsPermissionNotice = false {
+        didSet {
+            guard showsPermissionNotice != oldValue else { return }
+            refresh()
+            sync()
+        }
+    }
+
     init(shelf: Shelf) {
         self.shelf = shelf
         super.init(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
@@ -32,7 +41,8 @@ final class ShelfPanel: NSPanel {
     }
 
     private func makeView() -> ShelfView {
-        ShelfView(shelf: shelf, revision: revision) { [weak self] size in
+        ShelfView(shelf: shelf, revision: revision, showsPermissionNotice: showsPermissionNotice,
+                  onDismiss: { [weak self] in self?.dismiss() }) { [weak self] size in
             self?.size = size
             self?.anchor()
         }
@@ -41,7 +51,11 @@ final class ShelfPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 
     // Esc while the Shelf is focused.
-    override func cancelOperation(_ sender: Any?) { shelf.dismiss() }
+    override func cancelOperation(_ sender: Any?) { dismiss() }
+
+    private func dismiss() {
+        if showsPermissionNotice { showsPermissionNotice = false } else { shelf.dismiss() }
+    }
 
     /// The Shelf appears on the screen holding `point` (the pointer when the capture ended).
     func place(on point: NSPoint) {
@@ -58,7 +72,7 @@ final class ShelfPanel: NSPanel {
     }
 
     private func sync() {
-        if shelf.isShown {
+        if shelf.isShown || showsPermissionNotice {
             anchor()
             orderFrontRegardless()
         } else {

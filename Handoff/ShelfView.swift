@@ -5,31 +5,38 @@ import SwiftUI
 struct ShelfView: View {
     let shelf: Shelf
     let revision: Int
+    let showsPermissionNotice: Bool
+    let onDismiss: () -> Void
     let onResize: (CGSize) -> Void
 
     var body: some View {
         let shots = shelf.visible.reversed() as [Shot] // newest first
         VStack(alignment: .trailing, spacing: 6) {
             HStack {
-                Button("Clear all") { shelf.clearAll() }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .disabled(shelf.shots.isEmpty)
+                if !showsPermissionNotice {
+                    Button("Clear all") { shelf.clearAll() }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                        .disabled(shelf.shots.isEmpty)
+                }
                 Spacer()
-                Button { shelf.dismiss() } label: {
+                Button(action: onDismiss) {
                     Image(systemName: "xmark").font(.caption.weight(.semibold))
                 }
                 .buttonStyle(.borderless)
                 .help("Hide the Shelf")
                 .accessibilityLabel("Hide Shelf")
             }
-            if shots.isEmpty {
+            if showsPermissionNotice {
+                PermissionNotice()
+            } else if shots.isEmpty {
                 Text("No recent shots").foregroundStyle(.secondary).frame(width: 128, height: 80)
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(128), spacing: 8), count: min(2, max(1, shots.count))),
-                      spacing: 8) {
-                ForEach(shots) { shot in
-                    ShotView(shot: shot, shelf: shelf, revision: revision)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(128), spacing: 8), count: min(2, shots.count)),
+                          spacing: 8) {
+                    ForEach(shots) { shot in
+                        ShotView(shot: shot, shelf: shelf, revision: revision)
+                    }
                 }
             }
         }
@@ -37,6 +44,19 @@ struct ShelfView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
+    }
+}
+
+struct PermissionNotice: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Handoff needs Screen Recording access").font(.headline)
+            Text("Turn on Handoff in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen Handoff.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Open Privacy Settings", action: openScreenRecordingSettings)
+        }
+        .frame(width: 264, alignment: .leading)
     }
 }
 

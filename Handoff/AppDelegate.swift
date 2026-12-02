@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Hotkey.register { [weak self] in self?.startCapture() }
         watchFolder()
+        registerLoginItemOnFirstLaunch()
+        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+        // After launch finishes, so the menu bar icon is already up behind the alert.
+        if systemOwnsAreaShortcut() { Task { explainShortcutSetup() } }
     }
 
     /// Preview saves by replacing the file, which shows up as a change to the folder.
@@ -54,11 +58,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showShelf() {
+        panel.showsPermissionNotice = false
         panel.place(on: NSEvent.mouseLocation)
         shelf.reopen()
     }
 
     func startCapture() {
+        // A capture without access would fail silently, so explain instead.
+        guard CGPreflightScreenCaptureAccess() else {
+            panel.place(on: NSEvent.mouseLocation)
+            panel.showsPermissionNotice = true
+            return
+        }
         guard !isCapturing else { return }
         isCapturing = true
         let url = shelf.nextShotURL()
@@ -68,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Esc during capture writes no file, and then the model is not touched.
             guard FileManager.default.fileExists(atPath: url.path) else { return }
             panel.place(on: NSEvent.mouseLocation)
+            panel.showsPermissionNotice = false
             shelf.add(url)
             copyToClipboard(url)
         }
