@@ -5,6 +5,8 @@ import SwiftUI
 struct ShelfView: View {
     static let cardWidth: CGFloat = 260
     static let spacing: CGFloat = 10
+    /// How far each card behind the front one peeks out of the collapsed deck.
+    static let peek: CGFloat = 12
 
     let shelf: Shelf
     let revision: Int // bumps when files change, so thumbnails reload
@@ -12,6 +14,8 @@ struct ShelfView: View {
     let maxStackHeight: CGFloat
     let onDismiss: () -> Void
     let onResize: (CGSize) -> Void
+    @State private var isExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Oldest first, so the newest card sits at the bottom, nearest the corner it appeared in.
@@ -28,8 +32,13 @@ struct ShelfView: View {
             }
         }
         .padding(12) // room for the card shadows inside the borderless panel
+        // The toolbar counts too, so reaching for Hide doesn't collapse the deck under the pointer.
+        .onHover { isExpanded = $0 }
+        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1), value: isExpanded)
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
+        // Pinned to the bottom of the panel, so the front card never moves while the deck opens or closes.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 
     private var toolbar: some View {
@@ -53,20 +62,52 @@ struct ShelfView: View {
         .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
     }
 
+    /// Collapsed, the shots sit in a deck with the newest in front. Hovered, they fan out into a column.
     @ViewBuilder
     private func stack(_ cards: [Card]) -> some View {
-        let column = VStack(spacing: Self.spacing) {
-            ForEach(cards) { ShotCard(card: $0, shelf: shelf) }
-        }
-        let height = cards.map(\.height).reduce(0, +) + Self.spacing * CGFloat(cards.count - 1)
-        if height > maxStackHeight {
-            ScrollView { column.padding(.horizontal, 12) }
-                .padding(.horizontal, -12) // keep the shadows inside the scroll clip
-                .frame(height: maxStackHeight)
-                .defaultScrollAnchor(.bottom)
-                .scrollIndicators(.never)
+        let newestFirst = Array(cards.reversed())
+        let front = newestFirst[0].height
+        let expandedHeight = cards.map(\.height).reduce(0, +) + Self.spacing * CGFloat(cards.count - 1)
+        if isExpanded && expandedHeight > maxStackHeight {
+            ScrollView {
+                VStack(spacing: Self.spacing) {
+                    ForEach(cards) { ShotCard(card: $0, height: $0.height, showsControls: true, shelf: shelf) }
+                }
+                .padding(.horizontal, 12)
+            }
+            .padding(.horizontal, -12) // keep the shadows inside the scroll clip
+            .frame(height: maxStackHeight)
+            .defaultScrollAnchor(.bottom)
+            .scrollIndicators(.never)
         } else {
-            column
+            ZStack(alignment: .bottom) {
+                ForEach(Array(newestFirst.enumerated()), id: \.element.id) { depth, card in
+                    let layer = CGFloat(min(depth, 2)) // at most two cards peek out behind the front one
+                    // Expanded, a card sits above every newer card.
+                    let above = newestFirst[..<depth].map(\.height).reduce(0, +) + Self.spacing * CGFloat(depth)
+                    ShotCard(card: card, height: isExpanded ? card.height : front,
+                             showsControls: isExpanded || depth == 0, shelf: shelf)
+                        .scaleEffect(isExpanded ? 1 : 1 - 0.06 * layer, anchor: .top)
+                        .offset(y: isExpanded ? -above : -Self.peek * layer)
+                        .opacity(isExpanded || depth <= 2 ? 1 : 0)
+                        .zIndex(-Double(depth))
+                        .allowsHitTesting(isExpanded || depth == 0)
+                }
+            }
+            .frame(height: isExpanded ? expandedHeight : front + Self.peek * CGFloat(min(cards.count - 1, 2)),
+                   alignment: .bottom)
+            .overlay(alignment: .topTrailing) {
+                if !isExpanded && cards.count > 1 {
+                    Text("\(cards.count)")
+                        .font(.callout.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor, in: Capsule())
+                        .offset(x: 6, y: -6)
+                        .accessibilityLabel("\(cards.count) shots")
+                }
+            }
         }
     }
 }
@@ -114,6 +155,8 @@ func openInPreview(_ url: URL) {
 
 struct ShotCard: View {
     let card: Card
+    let height: CGFloat // the card's own height when fanned out, the front card's in the deck
+    let showsControls: Bool // cards behind the front of the deck would show stray slivers
     let shelf: Shelf
     @State private var isHovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -130,7 +173,7 @@ struct ShotCard: View {
             }
         }
         .opacity(card.shot.isUsed ? 0.45 : 1) // already dropped, still draggable
-        .frame(width: ShelfView.cardWidth, height: card.height)
+        .frame(width: ShelfView.cardWidth, height: height)
         // Solid backing: dimming and transparent window-capture edges never show the desktop through.
         .background(Color(nsColor: .windowBackgroundColor))
         .clipShape(shape)
@@ -159,9 +202,11 @@ struct ShotCard: View {
                        onEnd: { shelf.dragEnded(carrying: $0, accepted: $1) })
         }
         .overlay(alignment: .topLeading) {
-            CornerButton(systemImage: isSelected ? "checkmark.circle.fill" : "circle",
-                         fill: isSelected ? .accentColor : .clear,
-                         label: isSelected ? "Selected" : "Not selected") { shelf.toggleSelection(of: url) }
+            if showsControls {
+                CornerButton(systemImage: isSelected ? "checkmark.circle.fill" : "circle",
+                             fill: isSelected ? .accentColor : .clear,
+                             label: isSelected ? "Selected" : "Not selected") { shelf.toggleSelection(of: url) }
+            }
         }
         .overlay(alignment: .topTrailing) {
             if isHovering {

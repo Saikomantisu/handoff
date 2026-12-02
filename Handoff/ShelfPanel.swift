@@ -10,6 +10,7 @@ final class ShelfPanel: NSPanel {
     private var home: NSScreen?
     private var size = CGSize.zero
     private var revision = 0
+    private var pendingShrink: Task<Void, Never>?
 
     /// Shows the Screen Recording explanation in place of shots, independent of the model.
     var showsPermissionNotice = false {
@@ -30,7 +31,9 @@ final class ShelfPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false // the cards draw their own shadows
-        contentView = NSHostingView(rootView: makeView())
+        let host = NSHostingView(rootView: makeView())
+        host.sizingOptions = [] // the panel sizes itself from the reported content size
+        contentView = host
         follow()
     }
 
@@ -45,8 +48,7 @@ final class ShelfPanel: NSPanel {
         let maxStackHeight = ((home ?? NSScreen.main)?.visibleFrame.height ?? 800) - 96
         return ShelfView(shelf: shelf, revision: revision, showsPermissionNotice: showsPermissionNotice,
                          maxStackHeight: maxStackHeight, onDismiss: { [weak self] in self?.dismiss() }) { [weak self] size in
-            self?.size = size
-            self?.anchor()
+            self?.resize(to: size)
         }
     }
 
@@ -81,6 +83,21 @@ final class ShelfPanel: NSPanel {
             orderFrontRegardless()
         } else {
             orderOut(nil)
+        }
+    }
+
+    /// Grows at once, so opening cards have room; shrinks after the collapse animation has played.
+    private func resize(to newSize: CGSize) {
+        pendingShrink?.cancel()
+        guard newSize.height < size.height || newSize.width < size.width else {
+            size = newSize
+            return anchor()
+        }
+        pendingShrink = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            self?.size = newSize
+            self?.anchor()
         }
     }
 
