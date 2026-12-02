@@ -3,10 +3,11 @@ import ShelfModel
 import SwiftUI
 
 struct ShelfView: View {
-    static let cardWidth: CGFloat = 260
+    static let cardWidth: CGFloat = 220
+    static let maxCardHeight: CGFloat = 180
     static let spacing: CGFloat = 10
     /// How far each card behind the front one peeks out of the collapsed deck.
-    static let peek: CGFloat = 12
+    static let peek: CGFloat = 10
 
     let shelf: Shelf
     let revision: Int // bumps when files change, so thumbnails reload
@@ -15,30 +16,38 @@ struct ShelfView: View {
     let onDismiss: () -> Void
     let onResize: (CGSize) -> Void
     @State private var isExpanded = false
+    @State private var toolbarHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Oldest first, so the newest card sits at the bottom, nearest the corner it appeared in.
         // shortcut: decodes each full PNG on every render; fine for ten shots, cache thumbnails if it stutters.
         let cards = shelf.visible.map { Card(shot: $0, image: NSImage(contentsOf: $0.url)) }
-        VStack(alignment: .trailing, spacing: Self.spacing) {
-            toolbar
+        Group {
             if showsPermissionNotice {
-                PermissionNotice().floatingCard()
+                column { PermissionNotice().floatingCard() }
             } else if cards.isEmpty {
-                Text("No recent shots").foregroundStyle(.secondary).floatingCard()
+                column { Text("No recent shots").foregroundStyle(.secondary).floatingCard() }
+            } else if isExpanded && expandedHeight(cards) > maxStackHeight {
+                column { scrollingColumn(cards) }
             } else {
-                stack(cards)
+                deck(cards)
             }
         }
         .padding(12) // room for the card shadows inside the borderless panel
         // The toolbar counts too, so reaching for Hide doesn't collapse the deck under the pointer.
         .onHover { isExpanded = $0 }
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1), value: isExpanded)
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
         // Pinned to the bottom of the panel, so the front card never moves while the deck opens or closes.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+    }
+
+    private func column(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .trailing, spacing: Self.spacing) {
+            toolbar
+            content()
+        }
     }
 
     private var toolbar: some View {
@@ -62,53 +71,63 @@ struct ShelfView: View {
         .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
     }
 
-    /// Collapsed, the shots sit in a deck with the newest in front. Hovered, they fan out into a column.
-    @ViewBuilder
-    private func stack(_ cards: [Card]) -> some View {
+    private func expandedHeight(_ cards: [Card]) -> CGFloat {
+        cards.map(\.height).reduce(0, +) + Self.spacing * CGFloat(cards.count - 1)
+    }
+
+    /// Fanned out but taller than the screen allows: scroll instead.
+    private func scrollingColumn(_ cards: [Card]) -> some View {
+        ScrollView {
+            VStack(spacing: Self.spacing) {
+                ForEach(cards) { ShotCard(card: $0, height: $0.height, showsControls: true, shelf: shelf) }
+            }
+            .padding(.horizontal, 12)
+        }
+        .padding(.horizontal, -12) // keep the shadows inside the scroll clip
+        .frame(height: maxStackHeight)
+        .defaultScrollAnchor(.bottom)
+        .scrollIndicators(.never)
+    }
+
+    /// Collapsed, the shots sit in a deck with the newest in front; hovered, they fan out into a column.
+    /// Only offsets and scales animate. The layout size changes once, so the panel resizes once,
+    /// rather than on every frame of the spring (which made the cards judder).
+    private func deck(_ cards: [Card]) -> some View {
         let newestFirst = Array(cards.reversed())
         let front = newestFirst[0].height
-        let expandedHeight = cards.map(\.height).reduce(0, +) + Self.spacing * CGFloat(cards.count - 1)
-        if isExpanded && expandedHeight > maxStackHeight {
-            ScrollView {
-                VStack(spacing: Self.spacing) {
-                    ForEach(cards) { ShotCard(card: $0, height: $0.height, showsControls: true, shelf: shelf) }
-                }
-                .padding(.horizontal, 12)
+        let stackHeight = isExpanded ? expandedHeight(cards) : front + Self.peek * CGFloat(min(cards.count - 1, 2))
+        let spring: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)
+        return ZStack(alignment: .bottomTrailing) {
+            ForEach(Array(newestFirst.enumerated()), id: \.element.id) { depth, card in
+                let layer = CGFloat(min(depth, 2)) // at most two cards peek out behind the front one
+                // Fanned out, a card sits above every newer card.
+                let above = newestFirst[..<depth].map(\.height).reduce(0, +) + Self.spacing * CGFloat(depth)
+                ShotCard(card: card, height: isExpanded ? card.height : front,
+                         showsControls: isExpanded || depth == 0, shelf: shelf)
+                    .scaleEffect(isExpanded ? 1 : 1 - 0.06 * layer, anchor: .top)
+                    .offset(y: isExpanded ? -above : -Self.peek * layer)
+                    .opacity(isExpanded || depth <= 2 ? 1 : 0)
+                    .zIndex(-Double(depth))
+                    .allowsHitTesting(isExpanded || depth == 0)
+                    .animation(spring, value: isExpanded)
             }
-            .padding(.horizontal, -12) // keep the shadows inside the scroll clip
-            .frame(height: maxStackHeight)
-            .defaultScrollAnchor(.bottom)
-            .scrollIndicators(.never)
-        } else {
-            ZStack(alignment: .bottom) {
-                ForEach(Array(newestFirst.enumerated()), id: \.element.id) { depth, card in
-                    let layer = CGFloat(min(depth, 2)) // at most two cards peek out behind the front one
-                    // Expanded, a card sits above every newer card.
-                    let above = newestFirst[..<depth].map(\.height).reduce(0, +) + Self.spacing * CGFloat(depth)
-                    ShotCard(card: card, height: isExpanded ? card.height : front,
-                             showsControls: isExpanded || depth == 0, shelf: shelf)
-                        .scaleEffect(isExpanded ? 1 : 1 - 0.06 * layer, anchor: .top)
-                        .offset(y: isExpanded ? -above : -Self.peek * layer)
-                        .opacity(isExpanded || depth <= 2 ? 1 : 0)
-                        .zIndex(-Double(depth))
-                        .allowsHitTesting(isExpanded || depth == 0)
-                }
-            }
-            .frame(height: isExpanded ? expandedHeight : front + Self.peek * CGFloat(min(cards.count - 1, 2)),
-                   alignment: .bottom)
-            .overlay(alignment: .topTrailing) {
-                if !isExpanded && cards.count > 1 {
-                    Text("\(cards.count)")
-                        .font(.callout.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Color.accentColor, in: Capsule())
-                        .offset(x: 6, y: -6)
-                        .accessibilityLabel("\(cards.count) shots")
-                }
-            }
+            Text("\(cards.count)")
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(Color.accentColor, in: Capsule())
+                .offset(x: 6, y: -(stackHeight - 14))
+                .opacity(!isExpanded && cards.count > 1 ? 1 : 0)
+                .allowsHitTesting(false)
+                .animation(spring, value: isExpanded)
+                .accessibilityLabel("\(cards.count) shots")
+            toolbar
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolbarHeight = $0 }
+                .offset(y: -(stackHeight + Self.spacing))
+                .animation(spring, value: isExpanded)
         }
+        .frame(width: Self.cardWidth, height: stackHeight + Self.spacing + toolbarHeight, alignment: .bottomTrailing)
     }
 }
 
@@ -120,7 +139,7 @@ struct Card: Identifiable {
 
     var height: CGFloat {
         guard let size = image?.size, size.width > 0 else { return 120 }
-        return min(max(ShelfView.cardWidth * size.height / size.width, 72), 220)
+        return min(max(ShelfView.cardWidth * size.height / size.width, 64), ShelfView.maxCardHeight)
     }
 }
 
