@@ -13,6 +13,9 @@ public struct Shot: Identifiable, Hashable, Sendable {
 /// and whether the Shelf is shown. No UI and no system calls besides its own folder.
 @MainActor @Observable
 public final class Shelf {
+    public static let limit = 10
+    public static let maxAge: TimeInterval = 24 * 60 * 60
+
     /// Every held shot, oldest first.
     public private(set) var shots: [Shot] = []
     public private(set) var isShown = false
@@ -22,9 +25,18 @@ public final class Shelf {
     private let folder: URL
     private let now: () -> Date
 
+    /// Loads the valid shot files already in `folder` back as used shots.
     public init(folder: URL, now: @escaping () -> Date = Date.init) {
         self.folder = folder
         self.now = now
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        shots = names.compactMap { name in
+            guard name.hasSuffix(".png"), let ms = Int64(name.dropLast(4)) else { return nil }
+            return Shot(url: folder.appendingPathComponent(name),
+                        takenAt: Date(timeIntervalSince1970: Double(ms) / 1000), isUsed: true)
+        }
+        .sorted { $0.takenAt < $1.takenAt }
+        cleanup()
     }
 
     /// Shots on the Shelf, oldest first.
@@ -41,6 +53,7 @@ public final class Shelf {
         visibleURLs.insert(url)
         selected.insert(url)
         isShown = true
+        cleanup()
     }
 
     public func toggleSelection(of url: URL) {
@@ -61,8 +74,36 @@ public final class Shelf {
 
     /// Shows every held shot again, used ones still marked used.
     public func reopen() {
+        cleanup()
         visibleURLs = Set(shots.map(\.url))
         isShown = true
+    }
+
+    /// Removes one shot and deletes its file.
+    public func remove(_ url: URL) {
+        delete(shots.filter { $0.url == url })
+    }
+
+    /// Removes every shot and deletes their files.
+    public func clearAll() {
+        delete(shots)
+    }
+
+    /// Keeps the newest `limit` shots, none older than `maxAge`, deleting the rest's files.
+    /// Forgets shots whose files have gone missing (macOS may purge Caches).
+    private func cleanup() {
+        shots.removeAll { !FileManager.default.fileExists(atPath: $0.url.path) }
+        let cutoff = now().addingTimeInterval(-Self.maxAge)
+        let keep = Set(shots.filter { $0.takenAt > cutoff }.suffix(Self.limit).map(\.url))
+        delete(shots.filter { !keep.contains($0.url) })
+    }
+
+    private func delete(_ doomed: [Shot]) {
+        let urls = Set(doomed.map(\.url))
+        for url in urls { try? FileManager.default.removeItem(at: url) }
+        shots.removeAll { urls.contains($0.url) }
+        visibleURLs.subtract(urls)
+        selected.subtract(urls)
     }
 
     /// The drag session ended; `accepted` is whether the Agent took the Drop.

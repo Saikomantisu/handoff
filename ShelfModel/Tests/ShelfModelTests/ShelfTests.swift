@@ -148,4 +148,79 @@ struct ShelfTests {
 
         #expect(shelf.visible.map(\.url) == [b])
     }
+
+    // MARK: Cleanup and restart
+
+    @Test func anEleventhShotEvictsTheOldestAndDeletesItsFile() throws {
+        let first = try takeShot()
+        for _ in 2...10 { try takeShot() }
+
+        let eleventh = try takeShot()
+
+        #expect(shelf.shots.count == 10)
+        #expect(!shelf.shots.map(\.url).contains(first))
+        #expect(shelf.shots.last?.url == eleventh)
+        #expect(try filesOnDisk().count == 10)
+        #expect(try !filesOnDisk().contains(first.lastPathComponent))
+    }
+
+    @Test func aShotOlderThanADayIsEvictedAndItsFileDeleted() throws {
+        let old = try takeShot()
+        clock.now += 24 * 60 * 60
+
+        let new = try takeShot()
+
+        #expect(shelf.shots.map(\.url) == [new])
+        #expect(try filesOnDisk() == [new.lastPathComponent])
+        _ = old
+    }
+
+    @Test func removingOneShotDeletesItAndItsFile() throws {
+        let a = try takeShot(), b = try takeShot()
+
+        shelf.remove(a)
+
+        #expect(shelf.shots.map(\.url) == [b])
+        #expect(shelf.visible.map(\.url) == [b])
+        #expect(shelf.selected == [b])
+        #expect(try filesOnDisk() == [b.lastPathComponent])
+    }
+
+    @Test func clearAllEmptiesTheShelfAndTheFolder() throws {
+        try takeShot()
+        try takeShot()
+
+        shelf.clearAll()
+
+        #expect(shelf.shots.isEmpty)
+        #expect(shelf.visible.isEmpty)
+        #expect(try filesOnDisk().isEmpty)
+    }
+
+    @Test func aShotWhoseFileWentMissingIsForgotten() throws {
+        let a = try takeShot(), b = try takeShot()
+        try FileManager.default.removeItem(at: a)
+        shelf.dismiss()
+
+        shelf.reopen()
+
+        #expect(shelf.visible.map(\.url) == [b])
+    }
+
+    @Test func loadingOnLaunchRestoresValidShotsAsUsed() throws {
+        let old = try takeShot()
+        clock.now += 23 * 60 * 60
+        let a = try takeShot(), b = try takeShot()
+        try Data().write(to: folder.appendingPathComponent("notes.txt"))
+        clock.now += 2 * 60 * 60 // `old` is now more than a day old
+
+        let relaunched = Shelf(folder: folder, now: { [clock] in clock.now })
+
+        #expect(!relaunched.isShown)
+        #expect(relaunched.shots.map(\.url) == [a, b])
+        #expect(relaunched.shots.allSatisfy { $0.isUsed })
+        #expect(try !filesOnDisk().contains(old.lastPathComponent))
+        relaunched.reopen()
+        #expect(relaunched.visible.map(\.url) == [a, b])
+    }
 }

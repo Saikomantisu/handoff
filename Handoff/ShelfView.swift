@@ -10,6 +10,10 @@ struct ShelfView: View {
         let shots = shelf.visible.reversed() as [Shot] // newest first
         VStack(alignment: .trailing, spacing: 6) {
             HStack {
+                Button("Clear all") { shelf.clearAll() }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(shelf.shots.isEmpty)
                 Spacer()
                 Button { shelf.dismiss() } label: {
                     Image(systemName: "xmark").font(.caption.weight(.semibold))
@@ -38,6 +42,7 @@ struct ShelfView: View {
 struct ShotView: View {
     let shot: Shot
     let shelf: Shelf
+    @State private var isHovering = false
 
     var body: some View {
         // shortcut: decodes the full PNG on each render; fine for ten shots, cache thumbnails if it stutters.
@@ -68,6 +73,21 @@ struct ShotView: View {
             .padding(4)
             .accessibilityLabel(isSelected ? "Selected" : "Not selected")
         }
+        .overlay(alignment: .topTrailing) {
+            if isHovering {
+                Button { shelf.remove(shot.url) } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.6))
+                }
+                .buttonStyle(.plain)
+                .padding(4)
+                .help("Remove this shot")
+                .accessibilityLabel("Remove shot")
+            }
+        }
+        .onHover { isHovering = $0 }
         .accessibilityLabel("Screenshot")
     }
 }
