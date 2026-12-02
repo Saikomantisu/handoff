@@ -3,8 +3,12 @@ import ShelfModel
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let shelf: Shelf
+    private let folder: URL
     private lazy var panel = ShelfPanel(shelf: shelf)
     private var isCapturing = false
+    private var watcher: DispatchSourceFileSystemObject?
+    /// The shot on the clipboard and its modification date when copied.
+    private var clipboard: (url: URL, modified: Date?)?
 
     override init() {
         // Caches, never the Desktop or the user's screenshot folder.
@@ -12,11 +16,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .appending(path: Bundle.main.bundleIdentifier ?? "Handoff")
             .appending(path: "Shots")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        self.folder = folder
         shelf = Shelf(folder: folder)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Hotkey.register { [weak self] in self?.startCapture() }
+        watchFolder()
+    }
+
+    /// Preview saves by replacing the file, which shows up as a change to the folder.
+    private func watchFolder() {
+        let fd = open(folder.path, O_EVTONLY)
+        guard fd >= 0 else { return NSLog("Handoff: cannot watch \(folder.path)") }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.folderChanged() }
+        }
+        source.setCancelHandler { close(fd) }
+        source.resume()
+        watcher = source
+    }
+
+    private func folderChanged() {
+        shelf.cleanup()
+        panel.refresh()
+        // An edit to the newest shot replaces it on the clipboard; edits to older shots don't.
+        if let newest = shelf.shots.last, let clipboard, clipboard.url == newest.url,
+           modificationDate(newest.url) != clipboard.modified {
+            copyToClipboard(newest.url)
+        }
+    }
+
+    private func modificationDate(_ url: URL) -> Date? {
+        // Not URL.resourceValues: those are cached on the URL instance the model keeps.
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
     func showShelf() {
@@ -44,5 +78,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let png = try? Data(contentsOf: url) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setData(png, forType: .png)
+        clipboard = (url, modificationDate(url))
     }
 }

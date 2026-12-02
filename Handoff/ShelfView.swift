@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ShelfView: View {
     let shelf: Shelf
+    let revision: Int
     let onResize: (CGSize) -> Void
 
     var body: some View {
@@ -28,7 +29,7 @@ struct ShelfView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(128), spacing: 8), count: min(2, max(1, shots.count))),
                       spacing: 8) {
                 ForEach(shots) { shot in
-                    ShotView(shot: shot, shelf: shelf)
+                    ShotView(shot: shot, shelf: shelf, revision: revision)
                 }
             }
         }
@@ -39,9 +40,16 @@ struct ShelfView: View {
     }
 }
 
+/// Markup happens in Preview's built-in tools; Handoff notices the save through its folder watcher.
+func openInPreview(_ url: URL) {
+    guard let preview = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview") else { return }
+    NSWorkspace.shared.open([url], withApplicationAt: preview, configuration: NSWorkspace.OpenConfiguration())
+}
+
 struct ShotView: View {
     let shot: Shot
     let shelf: Shelf
+    let revision: Int // bumps when files change, so the thumbnail reloads
     @State private var isHovering = false
 
     var body: some View {
@@ -58,6 +66,7 @@ struct ShotView: View {
         .opacity(shot.isUsed ? 0.5 : 1) // already dropped, still draggable
         .overlay {
             DragSource(contents: { shelf.dragContents(from: shot.url) },
+                       onClick: { openInPreview(shot.url) },
                        onEnd: { shelf.dropEnded(carrying: $0, accepted: $1) })
         }
         .overlay(alignment: .topLeading) {

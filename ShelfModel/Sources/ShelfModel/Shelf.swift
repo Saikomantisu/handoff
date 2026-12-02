@@ -91,7 +91,7 @@ public final class Shelf {
 
     /// Keeps the newest `limit` shots, none older than `maxAge`, deleting the rest's files.
     /// Forgets shots whose files have gone missing (macOS may purge Caches).
-    private func cleanup() {
+    public func cleanup() {
         shots.removeAll { !FileManager.default.fileExists(atPath: $0.url.path) }
         let cutoff = now().addingTimeInterval(-Self.maxAge)
         let keep = Set(shots.filter { $0.takenAt > cutoff }.suffix(Self.limit).map(\.url))

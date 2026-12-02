@@ -9,6 +9,7 @@ final class ShelfPanel: NSPanel {
     private let shelf: Shelf
     private var home: NSScreen?
     private var size = CGSize.zero
+    private var revision = 0
 
     init(shelf: Shelf) {
         self.shelf = shelf
@@ -20,11 +21,21 @@ final class ShelfPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        contentView = NSHostingView(rootView: ShelfView(shelf: shelf) { [weak self] size in
+        contentView = NSHostingView(rootView: makeView())
+        follow()
+    }
+
+    /// Shot files changed on disk (for example, Markup saved in Preview): redraw the thumbnails.
+    func refresh() {
+        revision += 1
+        (contentView as? NSHostingView<ShelfView>)?.rootView = makeView()
+    }
+
+    private func makeView() -> ShelfView {
+        ShelfView(shelf: shelf, revision: revision) { [weak self] size in
             self?.size = size
             self?.anchor()
-        })
-        follow()
+        }
     }
 
     override var canBecomeKey: Bool { true }
