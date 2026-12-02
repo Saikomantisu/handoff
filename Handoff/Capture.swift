@@ -6,7 +6,7 @@ import Foundation
 func captureInteractively(to url: URL) async {
     let process = Process()
     process.executableURL = URL(filePath: "/usr/sbin/screencapture")
-    process.arguments = ["-i", url.path]
+    process.arguments = ["-i", "-t", "png", url.path] // PNG even if the user set another screenshot format
     await withCheckedContinuation { continuation in
         process.terminationHandler = { _ in continuation.resume() }
         do {
