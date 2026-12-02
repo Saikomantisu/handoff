@@ -6,3 +6,5 @@ xcuserdata/
 *.xcuserstate
 .DS_Store
 Local.xcconfig
+.scratch/
+SPEC.md
