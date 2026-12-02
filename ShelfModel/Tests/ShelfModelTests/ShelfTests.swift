@@ -110,4 +110,42 @@ struct ShelfTests {
         #expect(shelf.visible.map(\.url) == [b])
         #expect(shelf.selected == [b])
     }
+
+    // MARK: Dismiss and reopen
+
+    func filesOnDisk() throws -> Set<String> {
+        Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+    }
+
+    @Test func dismissHidesWithoutDeleting() throws {
+        let a = try takeShot(), b = try takeShot()
+
+        shelf.dismiss()
+
+        #expect(!shelf.isShown)
+        #expect(shelf.shots.map(\.url) == [a, b])
+        #expect(try filesOnDisk() == [a.lastPathComponent, b.lastPathComponent])
+    }
+
+    @Test func reopenShowsEveryHeldShotWithItsUsedState() throws {
+        let a = try takeShot()
+        shelf.dropEnded(carrying: shelf.dragContents(from: a), accepted: true)
+        let b = try takeShot()
+        shelf.dismiss()
+
+        shelf.reopen()
+
+        #expect(shelf.isShown)
+        #expect(shelf.visible.map(\.url) == [a, b])
+        #expect(shelf.visible.map(\.isUsed) == [true, false])
+    }
+
+    @Test func aShotAfterDismissAppearsAlone() throws {
+        _ = try takeShot()
+        shelf.dismiss()
+
+        let b = try takeShot()
+
+        #expect(shelf.visible.map(\.url) == [b])
+    }
 }

@@ -29,6 +29,9 @@ final class ShelfPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    // Esc while the Shelf is focused.
+    override func cancelOperation(_ sender: Any?) { shelf.dismiss() }
+
     /// The Shelf appears on the screen holding `point` (the pointer when the capture ended).
     func place(on point: NSPoint) {
         home = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main

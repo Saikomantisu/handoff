@@ -54,6 +54,17 @@ public final class Shelf {
             : shots.filter { $0.url == url }
     }
 
+    /// Hides the Shelf. Never deletes.
+    public func dismiss() {
+        isShown = false
+    }
+
+    /// Shows every held shot again, used ones still marked used.
+    public func reopen() {
+        visibleURLs = Set(shots.map(\.url))
+        isShown = true
+    }
+
     /// The drag session ended; `accepted` is whether the Agent took the Drop.
     public func dropEnded(carrying dropped: [Shot], accepted: Bool) {
         guard accepted else { return }

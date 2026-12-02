@@ -8,10 +8,24 @@ struct ShelfView: View {
 
     var body: some View {
         let shots = shelf.visible.reversed() as [Shot] // newest first
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(128), spacing: 8), count: min(2, max(1, shots.count))),
-                  spacing: 8) {
-            ForEach(shots) { shot in
-                ShotView(shot: shot, shelf: shelf)
+        VStack(alignment: .trailing, spacing: 6) {
+            HStack {
+                Spacer()
+                Button { shelf.dismiss() } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .help("Hide the Shelf")
+                .accessibilityLabel("Hide Shelf")
+            }
+            if shots.isEmpty {
+                Text("No recent shots").foregroundStyle(.secondary).frame(width: 128, height: 80)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(128), spacing: 8), count: min(2, max(1, shots.count))),
+                      spacing: 8) {
+                ForEach(shots) { shot in
+                    ShotView(shot: shot, shelf: shelf)
+                }
             }
         }
         .padding(8)
@@ -36,6 +50,7 @@ struct ShotView: View {
         }
         .frame(width: 128, height: 80)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .opacity(shot.isUsed ? 0.5 : 1) // already dropped, still draggable
         .overlay {
             DragSource(contents: { shelf.dragContents(from: shot.url) },
                        onEnd: { shelf.dropEnded(carrying: $0, accepted: $1) })

@@ -19,6 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Hotkey.register { [weak self] in self?.startCapture() }
     }
 
+    func showShelf() {
+        panel.place(on: NSEvent.mouseLocation)
+        shelf.reopen()
+    }
+
     func startCapture() {
         guard !isCapturing else { return }
         isCapturing = true
