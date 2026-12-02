@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func watchFolder() {
         let fd = open(folder.path, O_EVTONLY)
         guard fd >= 0 else { return NSLog("Handoff: cannot watch \(folder.path)") }
+        watcher?.cancel()
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.folderChanged() }
@@ -71,6 +72,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         guard !isCapturing else { return }
+        // macOS may purge Caches wholesale; screencapture can't create the folder itself.
+        if !FileManager.default.fileExists(atPath: folder.path) {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            watchFolder()
+        }
         isCapturing = true
         let url = shelf.nextShotURL()
         Task {

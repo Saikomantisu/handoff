@@ -60,6 +60,7 @@ final class ShelfPanel: NSPanel {
     /// The Shelf appears on the screen holding `point` (the pointer when the capture ended).
     func place(on point: NSPoint) {
         home = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+        if isVisible { anchor() } // already shown: isShown won't change, so move it here
     }
 
     private func follow() {

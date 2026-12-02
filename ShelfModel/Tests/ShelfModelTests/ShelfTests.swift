@@ -39,17 +39,17 @@ struct ShelfTests {
     @Test func anAcceptedDropHidesTheShelf() throws {
         let url = try takeShot()
 
-        shelf.dropEnded(carrying: shelf.dragContents(from: url), accepted: true)
+        shelf.dragEnded(carrying: shelf.dragContents(from: url), accepted: true)
 
         #expect(!shelf.isShown)
     }
 
-    @Test func aDropThatIsNotAcceptedChangesNothing() throws {
+    @Test func aRejectedDragChangesNothing() throws {
         let first = try takeShot()
         let second = try takeShot()
         shelf.toggleSelection(of: first)
 
-        shelf.dropEnded(carrying: shelf.dragContents(from: second), accepted: false)
+        shelf.dragEnded(carrying: shelf.dragContents(from: second), accepted: false)
 
         #expect(shelf.isShown)
         #expect(shelf.visible.map(\.url) == [first, second])
@@ -95,7 +95,7 @@ struct ShelfTests {
         let a = try takeShot(), b = try takeShot()
         shelf.toggleSelection(of: b)
 
-        shelf.dropEnded(carrying: shelf.dragContents(from: a), accepted: true)
+        shelf.dragEnded(carrying: shelf.dragContents(from: a), accepted: true)
 
         #expect(shelf.shots.filter(\.isUsed).map(\.url) == [a])
         #expect(shelf.selected.isEmpty)
@@ -103,7 +103,7 @@ struct ShelfTests {
 
     @Test func afterADropTheNextShotAppearsAlone() throws {
         let a = try takeShot()
-        shelf.dropEnded(carrying: shelf.dragContents(from: a), accepted: true)
+        shelf.dragEnded(carrying: shelf.dragContents(from: a), accepted: true)
 
         let b = try takeShot()
 
@@ -129,7 +129,7 @@ struct ShelfTests {
 
     @Test func reopenShowsEveryHeldShotWithItsUsedState() throws {
         let a = try takeShot()
-        shelf.dropEnded(carrying: shelf.dragContents(from: a), accepted: true)
+        shelf.dragEnded(carrying: shelf.dragContents(from: a), accepted: true)
         let b = try takeShot()
         shelf.dismiss()
 
@@ -138,6 +138,17 @@ struct ShelfTests {
         #expect(shelf.isShown)
         #expect(shelf.visible.map(\.url) == [a, b])
         #expect(shelf.visible.map(\.isUsed) == [true, false])
+    }
+
+    @Test func shotsHiddenWhileSelectedAreNotCarriedAfterReopen() throws {
+        try takeShot()
+        shelf.dismiss()
+        let b = try takeShot()
+
+        shelf.reopen()
+
+        #expect(shelf.selected == [b])
+        #expect(shelf.dragContents(from: b).map(\.url) == [b])
     }
 
     @Test func aShotAfterDismissAppearsAlone() throws {
@@ -165,14 +176,13 @@ struct ShelfTests {
     }
 
     @Test func aShotOlderThanADayIsEvictedAndItsFileDeleted() throws {
-        let old = try takeShot()
+        try takeShot()
         clock.now += 24 * 60 * 60
 
         let new = try takeShot()
 
         #expect(shelf.shots.map(\.url) == [new])
         #expect(try filesOnDisk() == [new.lastPathComponent])
-        _ = old
     }
 
     @Test func removingOneShotDeletesItAndItsFile() throws {

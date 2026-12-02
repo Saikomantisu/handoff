@@ -87,7 +87,7 @@ struct ShotView: View {
         .overlay {
             DragSource(contents: { shelf.dragContents(from: shot.url) },
                        onClick: { openInPreview(shot.url) },
-                       onEnd: { shelf.dropEnded(carrying: $0, accepted: $1) })
+                       onEnd: { shelf.dragEnded(carrying: $0, accepted: $1) })
         }
         .overlay(alignment: .topLeading) {
             let isSelected = shelf.selected.contains(shot.url)
