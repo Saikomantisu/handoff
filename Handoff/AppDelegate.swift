@@ -11,8 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var clipboard: (url: URL, modified: Date?)?
 
     override init() {
-        // Caches, never the Desktop or the user's screenshot folder.
-        let folder = URL.cachesDirectory
+        // $TMPDIR, never the Desktop or the user's screenshot folder. Not Caches or Application Support:
+        // Preview can't save Markup back to files there.
+        let folder = URL.temporaryDirectory
             .appending(path: Bundle.main.bundleIdentifier ?? "Handoff")
             .appending(path: "Shots")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -72,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         guard !isCapturing else { return }
-        // macOS may purge Caches wholesale; screencapture can't create the folder itself.
+        // macOS purges old temporary files; screencapture can't create the folder itself.
         if !FileManager.default.fileExists(atPath: folder.path) {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             watchFolder()

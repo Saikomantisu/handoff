@@ -257,6 +257,7 @@ struct CornerButton: View {
                 }
             }
             .frame(width: 24, height: 24)
+            .contentShape(.circle) // an empty (unselected) disc draws nothing hit-testable otherwise
             .glassEffect(.regular.tint(tint).interactive(), in: .circle)
             .animation(.spring(response: 0.3, dampingFraction: 1), value: systemImage)
         }

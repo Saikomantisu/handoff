@@ -54,7 +54,7 @@ final class DragSourceView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession,
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        .copy // not .generic: Finder treats that as a move and would take the shot out of Caches
+        .copy // not .generic: Finder treats that as a move and would take the shot out of Handoff's folder
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
