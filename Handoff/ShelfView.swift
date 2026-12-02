@@ -3,47 +3,93 @@ import ShelfModel
 import SwiftUI
 
 struct ShelfView: View {
+    static let cardWidth: CGFloat = 260
+    static let spacing: CGFloat = 10
+
     let shelf: Shelf
-    let revision: Int
+    let revision: Int // bumps when files change, so thumbnails reload
     let showsPermissionNotice: Bool
+    let maxStackHeight: CGFloat
     let onDismiss: () -> Void
     let onResize: (CGSize) -> Void
 
     var body: some View {
-        let shots = shelf.visible.reversed() as [Shot] // newest first
-        VStack(alignment: .trailing, spacing: 6) {
-            HStack {
-                if !showsPermissionNotice {
-                    Button("Clear all") { shelf.clearAll() }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
-                        .disabled(shelf.shots.isEmpty)
-                }
-                Spacer()
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark").font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-                .help("Hide the Shelf")
-                .accessibilityLabel("Hide Shelf")
-            }
+        // Oldest first, so the newest card sits at the bottom, nearest the corner it appeared in.
+        // shortcut: decodes each full PNG on every render; fine for ten shots, cache thumbnails if it stutters.
+        let cards = shelf.visible.map { Card(shot: $0, image: NSImage(contentsOf: $0.url)) }
+        VStack(alignment: .trailing, spacing: Self.spacing) {
+            toolbar
             if showsPermissionNotice {
-                PermissionNotice()
-            } else if shots.isEmpty {
-                Text("No recent shots").foregroundStyle(.secondary).frame(width: 128, height: 80)
+                PermissionNotice().floatingCard()
+            } else if cards.isEmpty {
+                Text("No recent shots").foregroundStyle(.secondary).floatingCard()
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(128), spacing: 8), count: min(2, shots.count)),
-                          spacing: 8) {
-                    ForEach(shots) { shot in
-                        ShotView(shot: shot, shelf: shelf, revision: revision)
-                    }
-                }
+                stack(cards)
             }
         }
-        .padding(8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .padding(12) // room for the card shadows inside the borderless panel
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 4) {
+            if !showsPermissionNotice {
+                Button { shelf.clearAll() } label: { Label("Clear All", systemImage: "trash") }
+                    .disabled(shelf.shots.isEmpty)
+                    .help("Remove every shot")
+                Divider().frame(height: 14)
+            }
+            Button(action: onDismiss) { Label("Hide", systemImage: "xmark").labelStyle(.iconOnly) }
+                .help("Hide the Shelf (Esc)")
+                .accessibilityLabel("Hide Shelf")
+        }
+        .buttonStyle(.borderless)
+        .font(.callout.weight(.medium))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+        .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
+    }
+
+    @ViewBuilder
+    private func stack(_ cards: [Card]) -> some View {
+        let column = VStack(spacing: Self.spacing) {
+            ForEach(cards) { ShotCard(card: $0, shelf: shelf) }
+        }
+        let height = cards.map(\.height).reduce(0, +) + Self.spacing * CGFloat(cards.count - 1)
+        if height > maxStackHeight {
+            ScrollView { column.padding(.horizontal, 12) }
+                .padding(.horizontal, -12) // keep the shadows inside the scroll clip
+                .frame(height: maxStackHeight)
+                .defaultScrollAnchor(.bottom)
+                .scrollIndicators(.never)
+        } else {
+            column
+        }
+    }
+}
+
+/// A shot with its decoded image, sized to the screenshot's own proportions.
+struct Card: Identifiable {
+    let shot: Shot
+    let image: NSImage?
+    var id: URL { shot.url }
+
+    var height: CGFloat {
+        guard let size = image?.size, size.width > 0 else { return 120 }
+        return min(max(ShelfView.cardWidth * size.height / size.width, 72), 220)
+    }
+}
+
+extension View {
+    /// The free-floating material card used for the notice and the empty state.
+    func floatingCard() -> some View {
+        padding(14)
+            .frame(width: ShelfView.cardWidth, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
 }
 
@@ -53,10 +99,10 @@ struct PermissionNotice: View {
             Text("Handoff needs Screen Recording access").font(.headline)
             Text("Turn on Handoff in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen Handoff.")
                 .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(.secondary)
             Button("Open Privacy Settings", action: openScreenRecordingSettings)
         }
-        .frame(width: 264, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -66,57 +112,95 @@ func openInPreview(_ url: URL) {
     NSWorkspace.shared.open([url], withApplicationAt: preview, configuration: NSWorkspace.OpenConfiguration())
 }
 
-struct ShotView: View {
-    let shot: Shot
+struct ShotCard: View {
+    let card: Card
     let shelf: Shelf
-    let revision: Int // bumps when files change, so the thumbnail reloads
     @State private var isHovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // shortcut: decodes the full PNG on each render; fine for ten shots, cache thumbnails if it stutters.
+        let url = card.shot.url
+        let isSelected = shelf.selected.contains(url)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Group {
-            if let image = NSImage(contentsOf: shot.url) {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+            if let image = card.image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
             } else {
                 Color.secondary.opacity(0.2)
             }
         }
-        .frame(width: 128, height: 80)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .opacity(shot.isUsed ? 0.5 : 1) // already dropped, still draggable
+        .opacity(card.shot.isUsed ? 0.45 : 1) // already dropped, still draggable
+        .frame(width: ShelfView.cardWidth, height: card.height)
+        // Solid backing: dimming and transparent window-capture edges never show the desktop through.
+        .background(Color(nsColor: .windowBackgroundColor))
+        .clipShape(shape)
         .overlay {
-            DragSource(contents: { shelf.dragContents(from: shot.url) },
-                       onClick: { openInPreview(shot.url) },
+            // A hint, not a button: the whole card opens Markup, so clicks must reach the drag source.
+            if isHovering {
+                ZStack {
+                    Color.black.opacity(0.3)
+                    Label("Mark Up", systemImage: "pencil.tip.crop.circle")
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.regularMaterial, in: Capsule())
+                }
+                .clipShape(shape)
+                .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            shape.strokeBorder(isSelected ? Color.accentColor : .white.opacity(0.15), lineWidth: isSelected ? 3 : 1)
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            DragSource(contents: { shelf.dragContents(from: url) },
+                       onClick: { openInPreview(url) },
                        onEnd: { shelf.dragEnded(carrying: $0, accepted: $1) })
         }
         .overlay(alignment: .topLeading) {
-            let isSelected = shelf.selected.contains(shot.url)
-            Button { shelf.toggleSelection(of: shot.url) } label: {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, isSelected ? Color.accentColor : .black.opacity(0.4))
-                    .shadow(radius: 1)
-            }
-            .buttonStyle(.plain)
-            .padding(4)
-            .accessibilityLabel(isSelected ? "Selected" : "Not selected")
+            CornerButton(systemImage: isSelected ? "checkmark.circle.fill" : "circle",
+                         fill: isSelected ? .accentColor : .clear,
+                         label: isSelected ? "Selected" : "Not selected") { shelf.toggleSelection(of: url) }
         }
         .overlay(alignment: .topTrailing) {
             if isHovering {
-                Button { shelf.remove(shot.url) } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .black.opacity(0.6))
-                }
-                .buttonStyle(.plain)
-                .padding(4)
-                .help("Remove this shot")
-                .accessibilityLabel("Remove shot")
+                CornerButton(systemImage: "xmark.circle.fill", fill: .black.opacity(0.55),
+                             label: "Remove shot") { shelf.remove(url) }
             }
         }
+        .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
         .onHover { isHovering = $0 }
-        .accessibilityLabel("Screenshot")
+        .animation(.easeOut(duration: 0.15), value: isHovering)
+        // Insertions only: a removal snaps, because the panel resizes at once and would clip a fade.
+        .transition(.asymmetric(
+            insertion: reduceMotion
+                ? AnyTransition.opacity.animation(.easeOut(duration: 0.2))
+                : AnyTransition.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomTrailing))
+                    .animation(.spring(response: 0.35, dampingFraction: 1)),
+            removal: .identity))
+        .accessibilityLabel(card.shot.isUsed ? "Dropped screenshot" : "Screenshot")
+    }
+}
+
+/// A round control pinned to a card corner, legible over any screenshot.
+struct CornerButton: View {
+    let systemImage: String
+    let fill: Color
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 20))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, fill)
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+        }
+        .buttonStyle(.plain)
+        .padding(8)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }

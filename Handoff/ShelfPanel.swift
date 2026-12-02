@@ -29,7 +29,7 @@ final class ShelfPanel: NSPanel {
         hidesOnDeactivate = false
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false // the cards draw their own shadows
         contentView = NSHostingView(rootView: makeView())
         follow()
     }
@@ -41,8 +41,10 @@ final class ShelfPanel: NSPanel {
     }
 
     private func makeView() -> ShelfView {
-        ShelfView(shelf: shelf, revision: revision, showsPermissionNotice: showsPermissionNotice,
-                  onDismiss: { [weak self] in self?.dismiss() }) { [weak self] size in
+        // The stack scrolls rather than run off a short screen; 96 covers the toolbar, padding and margins.
+        let maxStackHeight = ((home ?? NSScreen.main)?.visibleFrame.height ?? 800) - 96
+        return ShelfView(shelf: shelf, revision: revision, showsPermissionNotice: showsPermissionNotice,
+                         maxStackHeight: maxStackHeight, onDismiss: { [weak self] in self?.dismiss() }) { [weak self] size in
             self?.size = size
             self?.anchor()
         }
@@ -60,6 +62,7 @@ final class ShelfPanel: NSPanel {
     /// The Shelf appears on the screen holding `point` (the pointer when the capture ended).
     func place(on point: NSPoint) {
         home = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+        refresh() // the new screen may be shorter
         if isVisible { anchor() } // already shown: isShown won't change, so move it here
     }
 
