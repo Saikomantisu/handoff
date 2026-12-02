@@ -1,0 +1,61 @@
+import AppKit
+import Observation
+import ShelfModel
+import SwiftUI
+
+/// The Shelf window: a non-activating floating panel that never takes focus when it appears,
+/// joins every Space and shows over full-screen apps. It follows `shelf.isShown`.
+final class ShelfPanel: NSPanel {
+    private let shelf: Shelf
+    private var home: NSScreen?
+    private var size = CGSize.zero
+
+    init(shelf: Shelf) {
+        self.shelf = shelf
+        super.init(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
+                   backing: .buffered, defer: true)
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        contentView = NSHostingView(rootView: ShelfView(shelf: shelf) { [weak self] size in
+            self?.size = size
+            self?.anchor()
+        })
+        follow()
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    /// The Shelf appears on the screen holding `point` (the pointer when the capture ended).
+    func place(on point: NSPoint) {
+        home = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+    }
+
+    private func follow() {
+        withObservationTracking { _ = shelf.isShown } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.sync()
+                self?.follow()
+            }
+        }
+    }
+
+    private func sync() {
+        if shelf.isShown {
+            anchor()
+            orderFrontRegardless()
+        } else {
+            orderOut(nil)
+        }
+    }
+
+    /// Bottom-right corner of the home screen.
+    private func anchor() {
+        guard let area = (home ?? NSScreen.main)?.visibleFrame, size != .zero else { return }
+        setFrame(NSRect(x: area.maxX - size.width - 16, y: area.minY + 16,
+                        width: size.width, height: size.height), display: true)
+    }
+}
