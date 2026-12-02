@@ -30,6 +30,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard FileManager.default.fileExists(atPath: url.path) else { return }
             panel.place(on: NSEvent.mouseLocation)
             shelf.add(url)
+            copyToClipboard(url)
         }
+    }
+
+    /// PNG data on the general pasteboard, the same format ⌃⌘⇧4 produces. Replaces the previous shot.
+    private func copyToClipboard(_ url: URL) {
+        guard let png = try? Data(contentsOf: url) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setData(png, forType: .png)
     }
 }
