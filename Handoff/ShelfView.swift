@@ -66,9 +66,7 @@ struct ShelfView: View {
         .font(.callout.weight(.medium))
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
-        .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 
     private func expandedHeight(_ cards: [Card]) -> CGFloat {
@@ -114,13 +112,15 @@ struct ShelfView: View {
             Text("\(cards.count)")
                 .font(.callout.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.white)
+                .contentTransition(.numericText(value: Double(cards.count)))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
-                .background(Color.accentColor, in: Capsule())
+                .glassEffect(.regular.tint(.accentColor), in: .capsule)
                 .offset(x: 6, y: -(stackHeight - 14))
                 .opacity(!isExpanded && cards.count > 1 ? 1 : 0)
                 .allowsHitTesting(false)
                 .animation(spring, value: isExpanded)
+                .animation(spring, value: cards.count)
                 .accessibilityLabel("\(cards.count) shots")
             toolbar
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolbarHeight = $0 }
@@ -144,12 +144,11 @@ struct Card: Identifiable {
 }
 
 extension View {
-    /// The free-floating material card used for the notice and the empty state.
+    /// The free-floating glass card used for the notice and the empty state.
     func floatingCard() -> some View {
         padding(14)
             .frame(width: ShelfView.cardWidth, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+            .glassEffect(in: .rect(cornerRadius: 12))
     }
 }
 
@@ -205,7 +204,7 @@ struct ShotCard: View {
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(.regularMaterial, in: Capsule())
+                        .glassEffect(in: .capsule)
                 }
                 .clipShape(shape)
                 .allowsHitTesting(false)
@@ -222,15 +221,15 @@ struct ShotCard: View {
         }
         .overlay(alignment: .topLeading) {
             if showsControls {
-                CornerButton(systemImage: isSelected ? "checkmark.circle.fill" : "circle",
-                             fill: isSelected ? .accentColor : .clear,
+                // An empty glass disc reads as unchecked, like Photos' select mode.
+                CornerButton(systemImage: isSelected ? "checkmark" : nil, tint: isSelected ? .accentColor : nil,
                              label: isSelected ? "Selected" : "Not selected") { shelf.toggleSelection(of: url) }
             }
         }
         .overlay(alignment: .topTrailing) {
             if isHovering {
-                CornerButton(systemImage: "xmark.circle.fill", fill: .black.opacity(0.55),
-                             label: "Remove shot") { shelf.remove(url) }
+                CornerButton(systemImage: "xmark", tint: nil, label: "Remove shot") { shelf.remove(url) }
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             }
         }
         .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
@@ -247,20 +246,26 @@ struct ShotCard: View {
     }
 }
 
-/// A round control pinned to a card corner, legible over any screenshot.
+/// A round glass control pinned to a card corner, legible over any screenshot.
 struct CornerButton: View {
-    let systemImage: String
-    let fill: Color
+    let systemImage: String?
+    let tint: Color?
     let label: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 20))
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(.white, fill)
-                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+            ZStack {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(tint == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                }
+            }
+            .frame(width: 24, height: 24)
+            .glassEffect(.regular.tint(tint).interactive(), in: .circle)
+            .animation(.spring(response: 0.3, dampingFraction: 1), value: systemImage)
         }
         .buttonStyle(.plain)
         .padding(8)

@@ -77,12 +77,24 @@ final class ShelfPanel: NSPanel {
         }
     }
 
+    private var wantsShown: Bool { shelf.isShown || showsPermissionNotice }
+
+    /// Fades in and out. A fade-out caught by a new show reverses from the current alpha.
     private func sync() {
-        if shelf.isShown || showsPermissionNotice {
+        let show = wantsShown
+        if show {
             anchor()
+            if !isVisible { alphaValue = 0 }
             orderFrontRegardless()
-        } else {
-            orderOut(nil)
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = show ? 0.2 : 0.15
+            animator().alphaValue = show ? 1 : 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.wantsShown else { return }
+                self.orderOut(nil)
+            }
         }
     }
 
