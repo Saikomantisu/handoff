@@ -56,4 +56,58 @@ struct ShelfTests {
         #expect(shelf.selected == [second])
         #expect(shelf.visible.allSatisfy { !$0.isUsed })
     }
+
+    // MARK: Take a few, drag once
+
+    @Test func shotsTakenInARowAreAllVisibleAndSelected() throws {
+        let urls = try [takeShot(), takeShot(), takeShot()]
+
+        #expect(shelf.visible.map(\.url) == urls)
+        #expect(shelf.selected == Set(urls))
+    }
+
+    @Test func togglingDeselectsThenReselects() throws {
+        let url = try takeShot()
+
+        shelf.toggleSelection(of: url)
+        #expect(shelf.selected.isEmpty)
+
+        shelf.toggleSelection(of: url)
+        #expect(shelf.selected == [url])
+    }
+
+    @Test func draggingASelectedShotCarriesEverySelectedShot() throws {
+        let a = try takeShot(), b = try takeShot(), c = try takeShot()
+        shelf.toggleSelection(of: b)
+
+        #expect(shelf.dragContents(from: c).map(\.url) == [a, c])
+    }
+
+    @Test func draggingAnUnselectedShotCarriesOnlyThatShot() throws {
+        _ = try takeShot()
+        let b = try takeShot()
+        shelf.toggleSelection(of: b)
+
+        #expect(shelf.dragContents(from: b).map(\.url) == [b])
+    }
+
+    @Test func anAcceptedDropMarksCarriedShotsUsedAndClearsTheSelection() throws {
+        let a = try takeShot(), b = try takeShot()
+        shelf.toggleSelection(of: b)
+
+        shelf.dropEnded(carrying: shelf.dragContents(from: a), accepted: true)
+
+        #expect(shelf.shots.filter(\.isUsed).map(\.url) == [a])
+        #expect(shelf.selected.isEmpty)
+    }
+
+    @Test func afterADropTheNextShotAppearsAlone() throws {
+        let a = try takeShot()
+        shelf.dropEnded(carrying: shelf.dragContents(from: a), accepted: true)
+
+        let b = try takeShot()
+
+        #expect(shelf.visible.map(\.url) == [b])
+        #expect(shelf.selected == [b])
+    }
 }

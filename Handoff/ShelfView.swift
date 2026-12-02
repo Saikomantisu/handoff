@@ -40,6 +40,19 @@ struct ShotView: View {
             DragSource(contents: { shelf.dragContents(from: shot.url) },
                        onEnd: { shelf.dropEnded(carrying: $0, accepted: $1) })
         }
+        .overlay(alignment: .topLeading) {
+            let isSelected = shelf.selected.contains(shot.url)
+            Button { shelf.toggleSelection(of: shot.url) } label: {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, isSelected ? Color.accentColor : .black.opacity(0.4))
+                    .shadow(radius: 1)
+            }
+            .buttonStyle(.plain)
+            .padding(4)
+            .accessibilityLabel(isSelected ? "Selected" : "Not selected")
+        }
         .accessibilityLabel("Screenshot")
     }
 }

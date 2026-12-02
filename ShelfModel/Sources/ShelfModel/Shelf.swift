@@ -36,6 +36,7 @@ public final class Shelf {
     }
 
     public func add(_ url: URL) {
+        if !isShown { visibleURLs = [] } // earlier shots drop out of view but stay held for reuse
         shots.append(Shot(url: url, takenAt: now()))
         visibleURLs.insert(url)
         selected.insert(url)
@@ -46,14 +47,19 @@ public final class Shelf {
         if selected.remove(url) == nil { selected.insert(url) }
     }
 
-    /// What dragging `url` carries.
+    /// What dragging `url` carries: every selected shot if it is selected, otherwise just that one.
     public func dragContents(from url: URL) -> [Shot] {
-        shots.filter { $0.url == url }
+        selected.contains(url)
+            ? visible.filter { selected.contains($0.url) }
+            : shots.filter { $0.url == url }
     }
 
     /// The drag session ended; `accepted` is whether the Agent took the Drop.
     public func dropEnded(carrying dropped: [Shot], accepted: Bool) {
         guard accepted else { return }
+        let urls = Set(dropped.map(\.url))
+        for i in shots.indices where urls.contains(shots[i].url) { shots[i].isUsed = true }
+        selected = []
         isShown = false
     }
 }
