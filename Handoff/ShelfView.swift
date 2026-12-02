@@ -4,7 +4,8 @@ import SwiftUI
 
 struct ShelfView: View {
     static let cardWidth: CGFloat = 220
-    static let maxCardHeight: CGFloat = 180
+    /// Every preview is the same height, about a 16:10 window; other shapes are cropped to fill.
+    static let cardHeight: CGFloat = 140
     static let spacing: CGFloat = 10
     /// How far each card behind the front one peeks out of the collapsed deck.
     static let peek: CGFloat = 10
@@ -70,14 +71,14 @@ struct ShelfView: View {
     }
 
     private func expandedHeight(_ cards: [Card]) -> CGFloat {
-        cards.map(\.height).reduce(0, +) + Self.spacing * CGFloat(cards.count - 1)
+        Self.cardHeight * CGFloat(cards.count) + Self.spacing * CGFloat(cards.count - 1)
     }
 
     /// Fanned out but taller than the screen allows: scroll instead.
     private func scrollingColumn(_ cards: [Card]) -> some View {
         ScrollView {
             VStack(spacing: Self.spacing) {
-                ForEach(cards) { ShotCard(card: $0, height: $0.height, showsControls: true, shelf: shelf) }
+                ForEach(cards) { ShotCard(card: $0, showsControls: true, shelf: shelf) }
             }
             .padding(.horizontal, 12)
         }
@@ -92,16 +93,14 @@ struct ShelfView: View {
     /// rather than on every frame of the spring (which made the cards judder).
     private func deck(_ cards: [Card]) -> some View {
         let newestFirst = Array(cards.reversed())
-        let front = newestFirst[0].height
-        let stackHeight = isExpanded ? expandedHeight(cards) : front + Self.peek * CGFloat(min(cards.count - 1, 2))
+        let stackHeight = isExpanded ? expandedHeight(cards) : Self.cardHeight + Self.peek * CGFloat(min(cards.count - 1, 2))
         let spring: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)
         return ZStack(alignment: .bottomTrailing) {
             ForEach(Array(newestFirst.enumerated()), id: \.element.id) { depth, card in
                 let layer = CGFloat(min(depth, 2)) // at most two cards peek out behind the front one
                 // Fanned out, a card sits above every newer card.
-                let above = newestFirst[..<depth].map(\.height).reduce(0, +) + Self.spacing * CGFloat(depth)
-                ShotCard(card: card, height: isExpanded ? card.height : front,
-                         showsControls: isExpanded || depth == 0, shelf: shelf)
+                let above = (Self.cardHeight + Self.spacing) * CGFloat(depth)
+                ShotCard(card: card, showsControls: isExpanded || depth == 0, shelf: shelf)
                     .scaleEffect(isExpanded ? 1 : 1 - 0.06 * layer, anchor: .top)
                     .offset(y: isExpanded ? -above : -Self.peek * layer)
                     .opacity(isExpanded || depth <= 2 ? 1 : 0)
@@ -131,16 +130,11 @@ struct ShelfView: View {
     }
 }
 
-/// A shot with its decoded image, sized to the screenshot's own proportions.
+/// A shot with its decoded image.
 struct Card: Identifiable {
     let shot: Shot
     let image: NSImage?
     var id: URL { shot.url }
-
-    var height: CGFloat {
-        guard let size = image?.size, size.width > 0 else { return 120 }
-        return min(max(ShelfView.cardWidth * size.height / size.width, 64), ShelfView.maxCardHeight)
-    }
 }
 
 extension View {
@@ -173,7 +167,6 @@ func openInPreview(_ url: URL) {
 
 struct ShotCard: View {
     let card: Card
-    let height: CGFloat // the card's own height when fanned out, the front card's in the deck
     let showsControls: Bool // cards behind the front of the deck would show stray slivers
     let shelf: Shelf
     @State private var isHovering = false
@@ -191,7 +184,7 @@ struct ShotCard: View {
             }
         }
         .opacity(card.shot.isUsed ? 0.45 : 1) // already dropped, still draggable
-        .frame(width: ShelfView.cardWidth, height: height)
+        .frame(width: ShelfView.cardWidth, height: ShelfView.cardHeight)
         // Solid backing: dimming and transparent window-capture edges never show the desktop through.
         .background(Color(nsColor: .windowBackgroundColor))
         .clipShape(shape)
