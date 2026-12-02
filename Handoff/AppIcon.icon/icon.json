@@ -1,12 +1,12 @@
 {
   "fill" : {
-    "automatic-gradient" : "extended-srgb:0.18431,0.48627,0.96471,1.00000"
+    "automatic-gradient" : "extended-srgb:0.33333,0.26667,0.96078,1.00000"
   },
   "groups" : [
     {
       "layers" : [
         {
-          "image-name" : "mascot.svg",
+          "image-name" : "mascot.png",
           "name" : "mascot"
         }
       ],
@@ -14,6 +14,23 @@
         "kind" : "neutral",
         "opacity" : 0.5
       },
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0.5
+      }
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "background.png",
+          "name" : "background"
+        }
+      ],
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0.5
+      },
+      "specular" : false,
       "translucency" : {
         "enabled" : false,
         "value" : 0.5
