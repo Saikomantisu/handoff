@@ -7,8 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var panel = ShelfPanel(shelf: shelf)
     private var isCapturing = false
     private var watcher: DispatchSourceFileSystemObject?
-    /// The shot on the clipboard and its modification date when copied.
-    private var clipboard: (url: URL, modified: Date?)?
+    /// The shot on the clipboard, its modification date when copied, and the pasteboard's change count after the copy.
+    private var clipboard: (url: URL, modified: Date?, changeCount: Int)?
 
     override init() {
         // $TMPDIR, never the Desktop or the user's screenshot folder. Not Caches or Application Support:
@@ -47,8 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func folderChanged() {
         shelf.cleanup()
         panel.refresh()
-        // An edit to the newest shot replaces it on the clipboard; edits to older shots don't.
+        // An edit to the newest shot replaces it on the clipboard; edits to older shots don't,
+        // and neither does any edit once the user has copied something else.
         if let newest = shelf.shots.last, let clipboard, clipboard.url == newest.url,
+           NSPasteboard.general.changeCount == clipboard.changeCount,
            modificationDate(newest.url) != clipboard.modified {
             copyToClipboard(newest.url)
         }
@@ -99,6 +101,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let png = try? Data(contentsOf: url) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setData(png, forType: .png)
-        clipboard = (url, modificationDate(url))
+        clipboard = (url, modificationDate(url), NSPasteboard.general.changeCount)
     }
 }
