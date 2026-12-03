@@ -122,9 +122,9 @@ public final class Shelf {
         delete(shots.filter { $0.url == url })
     }
 
-    /// Removes every shot and deletes their files.
+    /// Removes the shots on the Shelf and deletes their files. Held shots it isn't showing stay for `reopen()`.
     public func clearAll() {
-        delete(shots)
+        delete(visible)
     }
 
     /// Keeps the newest `limit` shots, none older than `maxAge`, deleting the rest's files.

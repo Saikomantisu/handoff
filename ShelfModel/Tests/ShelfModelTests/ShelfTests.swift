@@ -207,6 +207,30 @@ struct ShelfTests {
         #expect(try filesOnDisk().isEmpty)
     }
 
+    @Test func clearAllKeepsHeldShotsTheShelfIsNotShowing() throws {
+        let held = try takeShot()
+        shelf.dismiss()
+        try takeShot()
+
+        shelf.clearAll()
+
+        #expect(shelf.shots.map(\.url) == [held])
+        #expect(shelf.visible.isEmpty)
+        #expect(try filesOnDisk() == [held.lastPathComponent])
+    }
+
+    @Test func clearAllAfterShowShelfRemovesEveryHeldShot() throws {
+        try takeShot()
+        shelf.dismiss()
+        try takeShot()
+        shelf.reopen()
+
+        shelf.clearAll()
+
+        #expect(shelf.shots.isEmpty)
+        #expect(try filesOnDisk().isEmpty)
+    }
+
     @Test func aShotWhoseFileWentMissingIsForgotten() throws {
         let a = try takeShot(), b = try takeShot()
         try FileManager.default.removeItem(at: a)

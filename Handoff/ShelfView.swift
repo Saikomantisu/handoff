@@ -64,8 +64,8 @@ struct ShelfView: View {
         HStack(spacing: 4) {
             if !showsPermissionNotice {
                 Button { shelf.clearAll() } label: { Label("Clear All", systemImage: "trash").toolbarItem() }
-                    .disabled(shelf.shots.isEmpty)
-                    .help("Remove every shot")
+                    .disabled(shelf.visible.isEmpty)
+                    .help("Remove the shots shown")
                 Divider().frame(height: 14)
             }
             Button(action: onDismiss) { Label("Hide", systemImage: "xmark").labelStyle(.iconOnly).toolbarItem() }
