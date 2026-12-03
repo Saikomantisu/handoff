@@ -63,19 +63,19 @@ struct ShelfView: View {
     private var toolbar: some View {
         HStack(spacing: 4) {
             if !showsPermissionNotice {
-                Button { shelf.clearAll() } label: { Label("Clear All", systemImage: "trash") }
+                Button { shelf.clearAll() } label: { Label("Clear All", systemImage: "trash").toolbarItem() }
                     .disabled(shelf.shots.isEmpty)
                     .help("Remove every shot")
                 Divider().frame(height: 14)
             }
-            Button(action: onDismiss) { Label("Hide", systemImage: "xmark").labelStyle(.iconOnly) }
+            Button(action: onDismiss) { Label("Hide", systemImage: "xmark").labelStyle(.iconOnly).toolbarItem() }
                 .help("Hide the Shelf (Esc)")
                 .accessibilityLabel("Hide Shelf")
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(HoverButtonStyle())
         .font(.callout.weight(.medium))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 4) // the rest is each button's own hover area
+        .padding(.vertical, 2)
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
@@ -209,6 +209,32 @@ struct PermissionNotice: View {
     }
 }
 
+/// Copies a shot out of the temporary folder to wherever the user picks.
+func saveCopy(of shot: Shot) {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = shot.url.lastPathComponent
+    panel.allowedContentTypes = [.png]
+    panel.level = NSWindow.Level(NSWindow.Level.statusBar.rawValue + 1) // above the Shelf
+    NSApp.activate() // the Shelf never activates Handoff, and an inactive app's panel opens behind others
+    guard panel.runModal() == .OK, let destination = panel.url else { return }
+    do {
+        // Atomic: replacing a file the panel already confirmed never leaves it half-written.
+        try Data(contentsOf: shot.url).write(to: destination, options: .atomic)
+    } catch {
+        NSAlert(error: error).runModal()
+    }
+}
+
+extension View {
+    /// The capsule behind the hover actions on a card.
+    func pill() -> some View {
+        font(.callout.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
 /// Markup happens in Preview's built-in tools; Handoff notices the save through its folder watcher.
 func openInPreview(_ url: URL) {
     guard let preview = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview") else { return }
@@ -239,19 +265,7 @@ struct ShotCard: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .clipShape(shape)
         .overlay {
-            // A hint, not a button: the whole card opens Markup, so clicks must reach the drag source.
-            if isHovering {
-                ZStack {
-                    Color.black.opacity(0.3)
-                    Label("Mark Up", systemImage: "pencil.tip.crop.circle")
-                        .font(.callout.weight(.medium))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .glassEffect(in: .capsule)
-                }
-                .clipShape(shape)
-                .allowsHitTesting(false)
-            }
+            if isHovering { Color.black.opacity(0.3).clipShape(shape).allowsHitTesting(false) }
         }
         .overlay {
             shape.strokeBorder(isSelected ? Color.accentColor : .white.opacity(0.15), lineWidth: isSelected ? 3 : 1)
@@ -261,6 +275,22 @@ struct ShotCard: View {
             DragSource(contents: { shelf.dragContents(from: url) },
                        onClick: { openInPreview(url) },
                        onEnd: { shelf.dragEnded(carrying: $0, accepted: $1) })
+        }
+        .overlay {
+            if isHovering {
+                // The rest of the card still opens Markup on click and drags on drag, through the drag source.
+                HStack(spacing: 6) {
+                    Button { openInPreview(url) } label: {
+                        Label("Mark Up", systemImage: "pencil.tip.crop.circle").pill()
+                    }
+                    .help("Mark up in Preview")
+                    Button { saveCopy(of: card.shot) } label: {
+                        Label("Save", systemImage: "square.and.arrow.down").pill()
+                    }
+                    .help("Save a copy")
+                }
+                .buttonStyle(HoverButtonStyle())
+            }
         }
         .overlay(alignment: .topLeading) {
             if showsControls {
@@ -286,6 +316,10 @@ struct ShotCard: View {
                     .animation(.spring(response: 0.35, dampingFraction: 1)),
             removal: .identity))
         .accessibilityLabel(card.shot.isUsed ? "Dropped screenshot" : "Screenshot")
+        // The hover buttons never appear for VoiceOver, so the card offers the same actions.
+        .accessibilityAction(named: "Mark Up") { openInPreview(url) }
+        .accessibilityAction(named: "Save a copy") { saveCopy(of: card.shot) }
+        .accessibilityAction(named: "Remove shot") { shelf.remove(url) }
     }
 }
 
@@ -311,9 +345,37 @@ struct CornerButton: View {
             .glassEffect(.regular.tint(tint).interactive(), in: .circle)
             .animation(.spring(response: 0.3, dampingFraction: 1), value: systemImage)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle())
         .padding(8)
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+/// A wash over the control under the pointer, deeper while pressed, so every Shelf button reads as clickable.
+/// Capsule-shaped, which also fills a round corner button exactly.
+struct HoverButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Highlight(configuration: configuration) }
+
+    private struct Highlight: View {
+        let configuration: Configuration
+        @State private var isHovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            let wash = !isEnabled ? 0 : configuration.isPressed ? 0.22 : isHovering ? 0.12 : 0
+            configuration.label
+                .overlay { Capsule().fill(.primary.opacity(wash)).allowsHitTesting(false) }
+                .opacity(isEnabled ? 1 : 0.4)
+                .onHover { isHovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: wash)
+        }
+    }
+}
+
+extension View {
+    /// Room around a toolbar label for its hover wash.
+    func toolbarItem() -> some View {
+        padding(.horizontal, 8).padding(.vertical, 4).contentShape(.capsule)
     }
 }

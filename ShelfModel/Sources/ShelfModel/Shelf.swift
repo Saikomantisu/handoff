@@ -9,6 +9,32 @@ public struct Shot: Identifiable, Hashable, Sendable {
     public var id: URL { url }
 }
 
+extension Shot { // an extension, so the struct keeps its memberwise init
+    /// Reads a shot back from its file name: `Safari-2026-12-03-at-14.05.09.png`, maybe with `-2` before
+    /// the extension, or `<ms>.png` from earlier versions. Nil for any other file.
+    init?(file url: URL) {
+        guard url.pathExtension == "png" else { return nil }
+        let stem = url.deletingPathExtension().lastPathComponent
+        if let ms = Int64(stem) {
+            takenAt = Date(timeIntervalSince1970: Double(ms) / 1000)
+        } else if let match = stem.firstMatch(of: /.-(\d{4}-\d\d-\d\d-at-\d\d\.\d\d\.\d\d)(-\d+)?$/),
+                  let date = Self.timeFormat().date(from: String(match.1)) {
+            takenAt = date // local time: a time zone change shifts it, which only moves the 24-hour cleanup
+        } else {
+            return nil
+        }
+        self.url = url
+    }
+
+    /// macOS's screenshot time with hyphens for spaces. Dots, because Finder shows a colon in a name as a slash.
+    static func timeFormat() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd-'at'-HH.mm.ss"
+        return formatter
+    }
+}
+
 /// Every rule about which Context Shots exist, which are visible and selected,
 /// and whether the Shelf is shown. No UI and no system calls besides its own folder.
 @MainActor @Observable
@@ -31,20 +57,29 @@ public final class Shelf {
         self.now = now
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         shots = names.compactMap { name in
-            guard name.hasSuffix(".png"), let ms = Int64(name.dropLast(4)) else { return nil }
-            return Shot(url: folder.appendingPathComponent(name),
-                        takenAt: Date(timeIntervalSince1970: Double(ms) / 1000), isUsed: true)
+            var shot = Shot(file: folder.appendingPathComponent(name))
+            shot?.isUsed = true
+            return shot
         }
-        .sorted { $0.takenAt < $1.takenAt }
+        .sorted { ($0.takenAt, $0.url.path.count) < ($1.takenAt, $1.url.path.count) } // "-2" after its twin
         cleanup()
     }
 
     /// Shots on the Shelf, oldest first.
     public var visible: [Shot] { shots.filter { visibleURLs.contains($0.url) } }
 
-    /// Where the next capture should write. Timestamp name, no spaces, so terminal paths need no escaping.
-    public func nextShotURL() -> URL {
-        folder.appendingPathComponent("\(Int64(now().timeIntervalSince1970 * 1000)).png")
+    /// Where the next capture should write, and the name a saved copy gets: `Visual-Studio-Code-2026-12-03-at-14.05.09.png`.
+    /// Hyphens, not spaces, so terminal paths need no escaping.
+    public func nextShotURL(app: String? = nil) -> URL {
+        let words = app?.split { !$0.isLetter && !$0.isNumber } ?? []
+        let base = (words.isEmpty ? "Screenshot" : words.joined(separator: "-")) + "-" + Shot.timeFormat().string(from: now())
+        var url = folder.appendingPathComponent("\(base).png")
+        var twin = 2
+        while FileManager.default.fileExists(atPath: url.path) { // two shots in one second: never overwrite
+            url = folder.appendingPathComponent("\(base)-\(twin).png")
+            twin += 1
+        }
+        return url
     }
 
     public func add(_ url: URL) {
@@ -52,7 +87,7 @@ public final class Shelf {
             visibleURLs = []
             selected = []
         }
-        shots.append(Shot(url: url, takenAt: now()))
+        shots.append(Shot(file: url) ?? Shot(url: url, takenAt: now())) // the time comes from the name, as on relaunch
         visibleURLs.insert(url)
         selected.insert(url)
         isShown = true

@@ -233,4 +233,53 @@ struct ShelfTests {
         relaunched.reopen()
         #expect(relaunched.visible.map(\.url) == [a, b])
     }
+
+    // MARK: Save a copy
+
+    @Test func aShotIsNamedAfterItsAppAndTimeAndKeepsItsTimeAfterARelaunch() throws {
+        let taken = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 14, minute: 5, second: 9))!
+        clock.now = taken
+        let url = shelf.nextShotURL(app: "Visual Studio Code")
+        try Data("png".utf8).write(to: url)
+        shelf.add(url)
+        clock.now += 60
+
+        let relaunched = Shelf(folder: folder, now: { [clock] in clock.now })
+
+        #expect(url.lastPathComponent == "Visual-Studio-Code-2026-12-03-at-14.05.09.png")
+        #expect(shelf.shots.last?.takenAt == taken)
+        #expect(relaunched.shots.last?.takenAt == taken)
+    }
+
+    @Test func twoShotsInOneSecondNeverShareAFile() throws {
+        let first = shelf.nextShotURL(app: "Safari")
+        try Data("png".utf8).write(to: first)
+        shelf.add(first)
+        let second = shelf.nextShotURL(app: "Safari")
+        try Data("png".utf8).write(to: second)
+        shelf.add(second)
+
+        let relaunched = Shelf(folder: folder, now: { [clock] in clock.now })
+
+        #expect(second.lastPathComponent == first.deletingPathExtension().lastPathComponent + "-2.png")
+        #expect(relaunched.shots.map(\.url) == [first, second])
+    }
+
+    @Test func aShotWithNoAppIsNamedScreenshot() throws {
+        let url = try takeShot()
+
+        #expect(url.lastPathComponent.hasPrefix("Screenshot-"))
+    }
+
+    @Test func launchReadsOldNamesAndIgnoresOtherFiles() throws {
+        let old = folder.appendingPathComponent("\(Int64(clock.now.timeIntervalSince1970 * 1000)).png")
+        for name in ["notes-1.png", "-2026-12-03-at-14.05.09.png", "Safari-2026-12-03-at-14.05.09.jpg", "Safari-later.png"] {
+            try Data().write(to: folder.appendingPathComponent(name))
+        }
+        try Data().write(to: old)
+
+        let relaunched = Shelf(folder: folder, now: { [clock] in clock.now })
+
+        #expect(relaunched.shots.map(\.url) == [old])
+    }
 }

@@ -79,7 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             watchFolder()
         }
         isCapturing = true
-        let url = shelf.nextShotURL()
+        // The app being shot, for a useful name when saved. A window picked with Space may belong to another.
+        let app = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0.localizedName }
+        let url = shelf.nextShotURL(app: app)
         Task {
             await captureInteractively(to: url)
             isCapturing = false
