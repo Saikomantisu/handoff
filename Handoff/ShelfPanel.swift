@@ -10,6 +10,7 @@ final class ShelfPanel: NSPanel {
     private var home: NSScreen?
     private var size = CGSize.zero
     private var revision = 0
+    private let thumbnails = Thumbnails()
     private var pendingShrink: Task<Void, Never>?
 
     /// Shows the Screen Recording explanation in place of shots, independent of the model.
@@ -46,7 +47,7 @@ final class ShelfPanel: NSPanel {
     private func makeView() -> ShelfView {
         // The stack scrolls rather than run off a short screen; 96 covers the toolbar, padding and margins.
         let maxStackHeight = ((home ?? NSScreen.main)?.visibleFrame.height ?? 800) - 96
-        return ShelfView(shelf: shelf, revision: revision, showsPermissionNotice: showsPermissionNotice,
+        return ShelfView(shelf: shelf, thumbnails: thumbnails, revision: revision, showsPermissionNotice: showsPermissionNotice,
                          maxStackHeight: maxStackHeight, onDismiss: { [weak self] in self?.dismiss() }) { [weak self] size in
             self?.resize(to: size)
         }

@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import ShelfModel
 import SwiftUI
 
@@ -9,8 +10,11 @@ struct ShelfView: View {
     static let spacing: CGFloat = 10
     /// How far each card behind the front one peeks out of the collapsed deck.
     static let peek: CGFloat = 10
+    /// The top of the deck, just under the toolbar, doesn't open it, so a pointer that slips off Clear All or Hide leaves it shut.
+    static let hoverDeadZone: CGFloat = 30
 
     let shelf: Shelf
+    let thumbnails: Thumbnails
     let revision: Int // bumps when files change, so thumbnails reload
     let showsPermissionNotice: Bool
     let maxStackHeight: CGFloat
@@ -22,22 +26,27 @@ struct ShelfView: View {
 
     var body: some View {
         // Oldest first, so the newest card sits at the bottom, nearest the corner it appeared in.
-        // shortcut: decodes each full PNG on every render; fine for ten shots, cache thumbnails if it stutters.
-        let cards = shelf.visible.map { Card(shot: $0, image: NSImage(contentsOf: $0.url)) }
+        let cards = thumbnails.cards(for: shelf.visible)
         Group {
             if showsPermissionNotice {
                 column { PermissionNotice().floatingCard() }
             } else if cards.isEmpty {
                 column { Text("No recent shots").foregroundStyle(.secondary).floatingCard() }
-            } else if isExpanded && expandedHeight(cards) > maxStackHeight {
-                column { scrollingColumn(cards) }
             } else {
                 deck(cards)
             }
         }
         .padding(12) // room for the card shadows inside the borderless panel
-        // The toolbar counts too, so reaching for Hide doesn't collapse the deck under the pointer.
-        .onHover { isExpanded = $0 }
+        // Only the cards open the deck, so reaching for Clear All or Hide leaves it shut;
+        // once open, the toolbar counts too, so the deck doesn't collapse under the pointer.
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point):
+                if !isExpanded, point.y > 12 + toolbarHeight + Self.spacing + Self.hoverDeadZone { isExpanded = true }
+            case .ended:
+                isExpanded = false
+            }
+        }
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
         // Pinned to the bottom of the panel, so the front card never moves while the deck opens or closes.
@@ -74,40 +83,46 @@ struct ShelfView: View {
         Self.cardHeight * CGFloat(cards.count) + Self.spacing * CGFloat(cards.count - 1)
     }
 
-    /// Fanned out but taller than the screen allows: scroll instead.
-    private func scrollingColumn(_ cards: [Card]) -> some View {
-        ScrollView {
-            VStack(spacing: Self.spacing) {
-                ForEach(cards) { ShotCard(card: $0, showsControls: true, shelf: shelf) }
-            }
-            .padding(.horizontal, 12)
-        }
-        .padding(.horizontal, -12) // keep the shadows inside the scroll clip
-        .frame(height: maxStackHeight)
-        .defaultScrollAnchor(.bottom)
-        .scrollIndicators(.never)
-    }
-
-    /// Collapsed, the shots sit in a deck with the newest in front; hovered, they fan out into a column.
+    /// Collapsed, the shots sit in a deck with the newest in front; hovered, they fan out into a column,
+    /// which scrolls when it is taller than the screen allows.
     /// Only offsets and scales animate. The layout size changes once, so the panel resizes once,
     /// rather than on every frame of the spring (which made the cards judder).
     private func deck(_ cards: [Card]) -> some View {
         let newestFirst = Array(cards.reversed())
-        let stackHeight = isExpanded ? expandedHeight(cards) : Self.cardHeight + Self.peek * CGFloat(min(cards.count - 1, 2))
+        let fullHeight = isExpanded ? expandedHeight(cards) : Self.cardHeight + Self.peek * CGFloat(min(cards.count - 1, 2))
+        let stackHeight = min(fullHeight, maxStackHeight)
+        // Shadow room inside the scroll clip; no wider than the gap, so cards never slide under the toolbar.
+        let bleed = Self.spacing
         let spring: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)
         return ZStack(alignment: .bottomTrailing) {
-            ForEach(Array(newestFirst.enumerated()), id: \.element.id) { depth, card in
-                let layer = CGFloat(min(depth, 2)) // at most two cards peek out behind the front one
-                // Fanned out, a card sits above every newer card.
-                let above = (Self.cardHeight + Self.spacing) * CGFloat(depth)
-                ShotCard(card: card, showsControls: isExpanded || depth == 0, shelf: shelf)
-                    .scaleEffect(isExpanded ? 1 : 1 - 0.06 * layer, anchor: .top)
-                    .offset(y: isExpanded ? -above : -Self.peek * layer)
-                    .opacity(isExpanded || depth <= 2 ? 1 : 0)
-                    .zIndex(-Double(depth))
-                    .allowsHitTesting(isExpanded || depth == 0)
-                    .animation(spring, value: isExpanded)
+            ScrollView {
+                ZStack(alignment: .bottomTrailing) {
+                    ForEach(Array(newestFirst.enumerated()), id: \.element.id) { depth, card in
+                        let layer = CGFloat(min(depth, 2)) // at most two cards peek out behind the front one
+                        // Fanned out, a card sits above every newer card.
+                        let above = (Self.cardHeight + Self.spacing) * CGFloat(depth)
+                        ShotCard(card: card, showsControls: isExpanded || depth == 0, shelf: shelf)
+                            .scaleEffect(isExpanded ? 1 : 1 - 0.06 * layer, anchor: .top)
+                            .offset(y: isExpanded ? -above : -Self.peek * layer)
+                            .opacity(isExpanded || depth <= 2 ? 1 : 0)
+                            .zIndex(-Double(depth))
+                            .allowsHitTesting(isExpanded || depth == 0)
+                            .animation(spring, value: isExpanded)
+                    }
+                }
+                .frame(width: Self.cardWidth, height: fullHeight, alignment: .bottomTrailing)
+                // Invisible, but not fully transparent: the window server sends scrolls over
+                // clear pixels to the app behind, so the gaps between cards would drop them.
+                .background(Color.black.opacity(0.01))
+                .padding(bleed)
             }
+            .frame(height: stackHeight + 2 * bleed)
+            .padding(-bleed)
+            .defaultScrollAnchor(.bottom) // the newest card stays in the corner as the column grows
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.never)
+            // Clip only a column that scrolls, so collapsing cards stay visible as they slide home.
+            .scrollClipDisabled(fullHeight <= maxStackHeight)
             Text("\(cards.count)")
                 .font(.callout.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.white)
@@ -135,6 +150,41 @@ struct Card: Identifiable {
     let shot: Shot
     let image: NSImage?
     var id: URL { shot.url }
+}
+
+/// Card-sized previews, decoded once per version of each file. The Shelf redraws on every hover change,
+/// and decoding ten full-size screenshots each time blocked the main thread for a second, freezing the deck mid-animation.
+final class Thumbnails {
+    private var cache: [URL: (modified: Date?, image: NSImage?)] = [:]
+
+    func cards(for shots: [Shot]) -> [Card] {
+        var kept: [URL: (modified: Date?, image: NSImage?)] = [:] // drops shots that left the Shelf
+        let cards = shots.map { shot in
+            let modified = try? shot.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            let entry = cache[shot.url].flatMap { $0.modified == modified ? $0 : nil }
+                ?? (modified: modified, image: Self.thumbnail(of: shot.url)) // new, or saved again by Markup
+            kept[shot.url] = entry
+            return Card(shot: shot, image: entry.image)
+        }
+        cache = kept
+        return cards
+    }
+
+    /// Just big enough to fill a card on a 2x screen.
+    private static func thumbnail(of url: URL) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
+        // The card crops to fill, so the tighter side sets the scale; ImageIO bounds the longer side.
+        let scale = min(1, max(ShelfView.cardWidth * 2 / width, ShelfView.cardHeight * 2 / height))
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceShouldCacheImmediately: true, // decode now, not on the first draw
+                       kCGImageSourceThumbnailMaxPixelSize: max(width, height) * scale] as CFDictionary
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+        return NSImage(cgImage: image, size: .zero)
+    }
 }
 
 extension View {
