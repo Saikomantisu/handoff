@@ -101,7 +101,7 @@ struct ShelfView: View {
                         let layer = CGFloat(min(depth, 2)) // at most two cards peek out behind the front one
                         // Fanned out, a card sits above every newer card.
                         let above = (Self.cardHeight + Self.spacing) * CGFloat(depth)
-                        ShotCard(card: card, showsControls: isExpanded || depth == 0, shelf: shelf)
+                        ShotCard(card: card, showsControls: isExpanded || depth == 0, shelf: shelf, thumbnails: thumbnails)
                             .scaleEffect(isExpanded ? 1 : 1 - 0.06 * layer, anchor: .top)
                             .offset(y: isExpanded ? -above : -Self.peek * layer)
                             .opacity(isExpanded || depth <= 2 ? 1 : 0)
@@ -169,6 +169,9 @@ final class Thumbnails {
         cache = kept
         return cards
     }
+
+    /// The preview a card already shows, without decoding anything.
+    func image(for url: URL) -> NSImage? { cache[url]?.image }
 
     /// Just big enough to fill a card on a 2x screen.
     private static func thumbnail(of url: URL) -> NSImage? {
@@ -245,6 +248,7 @@ struct ShotCard: View {
     let card: Card
     let showsControls: Bool // cards behind the front of the deck would show stray slivers
     let shelf: Shelf
+    let thumbnails: Thumbnails
     @State private var isHovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -273,6 +277,7 @@ struct ShotCard: View {
         }
         .overlay {
             DragSource(contents: { shelf.dragContents(from: url) },
+                       dragImage: { thumbnails.image(for: $0.url) },
                        onClick: { openInPreview(url) },
                        onEnd: { shelf.dragEnded(carrying: $0, accepted: $1) })
         }

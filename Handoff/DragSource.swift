@@ -7,6 +7,8 @@ import SwiftUI
 /// browsers and T3 Code get files.
 struct DragSource: NSViewRepresentable {
     let contents: () -> [Shot]
+    /// The card's cached thumbnail for a shot, so starting a drag decodes no full-size PNGs.
+    let dragImage: (Shot) -> NSImage?
     var onClick: () -> Void = {}
     let onEnd: (_ carried: [Shot], _ accepted: Bool) -> Void
 
@@ -14,6 +16,7 @@ struct DragSource: NSViewRepresentable {
 
     func updateNSView(_ view: DragSourceView, context: Context) {
         view.contents = contents
+        view.dragImage = dragImage
         view.onClick = onClick
         view.onEnd = onEnd
     }
@@ -21,6 +24,7 @@ struct DragSource: NSViewRepresentable {
 
 final class DragSourceView: NSView, NSDraggingSource {
     var contents: () -> [Shot] = { [] }
+    var dragImage: (Shot) -> NSImage? = { _ in nil }
     var onClick: () -> Void = {}
     var onEnd: ([Shot], Bool) -> Void = { _, _ in }
     private var mouseDown: NSEvent?
@@ -45,7 +49,7 @@ final class DragSourceView: NSView, NSDraggingSource {
         let items = carried.enumerated().map { index, shot in
             let item = NSDraggingItem(pasteboardWriter: shot.url as NSURL)
             let offset = CGFloat(index) * 6
-            item.setDraggingFrame(bounds.offsetBy(dx: offset, dy: -offset), contents: NSImage(contentsOf: shot.url))
+            item.setDraggingFrame(bounds.offsetBy(dx: offset, dy: -offset), contents: dragImage(shot) ?? NSImage(contentsOf: shot.url))
             return item
         }
         guard !items.isEmpty else { return }
